@@ -1,0 +1,6 @@
+{
+  "name": "Midnight Swan Garden",
+  "description": "A whimsical pastel 3D storybook portfolio garden by Asmita Manral with hand-drawn illustrations, customizable spirit avatars, unlockable keepsake rewards, and a smooth lantern-dash trail game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
