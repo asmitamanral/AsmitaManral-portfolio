@@ -14,6 +14,14 @@ export default function App() {
       if (!data || typeof data !== 'object') return;
       if (data.type === 'OPEN_GARDEN') {
         setView('game');
+        try {
+          portfolioRef.current?.contentWindow?.postMessage(
+            { type: 'PORTFOLIO_PAUSE_AUDIO' },
+            window.location.origin
+          );
+        } catch {
+          // Ignore cross-frame messaging issues
+        }
       } else if (data.type === 'OPEN_PORTFOLIO') {
         setView('portfolio');
       }
@@ -24,7 +32,7 @@ export default function App() {
 
   const handleReturnToPortfolio = () => {
     setView('portfolio');
-    // Wait a tick for visibility and gently resume Swan Lake music if it was playing.
+    // Wait a tick for visibility and gently resume Swan Lake music & ambient canvas.
     window.setTimeout(() => {
       try {
         portfolioRef.current?.contentWindow?.postMessage(
@@ -44,10 +52,10 @@ export default function App() {
         ref={portfolioRef}
         src="/portfolio.html"
         title="Asmita Manral — Portfolio"
-        className={`absolute inset-0 w-full h-full border-0 block transition-opacity duration-300 ${
+        className={`absolute inset-0 w-full h-full border-0 block ${
           view === 'portfolio'
-            ? 'opacity-100 pointer-events-auto z-10'
-            : 'opacity-0 pointer-events-none z-0'
+            ? 'opacity-100 pointer-events-auto visible z-10'
+            : 'opacity-0 pointer-events-none invisible z-0'
         }`}
         allow="autoplay; fullscreen; clipboard-write"
       />

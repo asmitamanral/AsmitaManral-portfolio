@@ -604,6 +604,7 @@ nav ul a{white-space:nowrap}
 @media (prefers-reduced-motion:reduce){
   .portal-frame .p-lantern,.portal-frame .p-swan,.portal-frame .p-tw{animation:none!important}
 }
+.in-game-paused *,.in-game-paused *::before,.in-game-paused *::after{animation-play-state:paused!important}
 </style>
 </head>
 <body>
@@ -1294,7 +1295,7 @@ for(i=petals.length-1;i>=0;i--){var pt=petals[i];pt.y+=pt.vy;pt.x+=Math.sin(t*2+
 for(i=0;i<bf.length;i++){var b=bf[i];if(!rm){if(Date.now()-cur<4000){b.vx+=(mx*W-b.x)*.00012;b.vy+=(my*H-b.y)*.00012}b.vx+=Math.sin(t*.5+b.p)*.02;b.vy+=Math.cos(t*.6+b.p)*.02;var q=Math.hypot(b.vx,b.vy);if(q>1.5){b.vx*=1.5/q;b.vy*=1.5/q}b.x+=b.vx;b.y+=b.vy;if(b.x<-20)b.x=W+20;if(b.x>W+20)b.x=-20;if(b.y<-20)b.y=H*.8;if(b.y>H*.85)b.vy-=.05;if(Math.random()<.2)fx.push({x:b.x,y:b.y,a:.9,c:"#eef0ff"})}bfly(b,i)}
 for(i=fx.length-1;i>=0;i--){var p=fx[i];c.globalAlpha=Math.max(p.a,0);c.fillStyle=p.c;c.beginPath();c.arc(p.x,p.y,1.4,0,TAU);c.fill();p.y+=.4;p.a-=.02;if(p.a<=0)fx.splice(i,1)}
 c.globalAlpha=1}
-function lp(){if(!document.hidden){t+=.016;draw()}requestAnimationFrame(lp)}
+function lp(){if(window.__portfolioPaused){window.__lpRunning=false;return}if(!document.hidden){t+=.016;draw()}requestAnimationFrame(lp)}window.__lpRunning=true;window.__resumePortfolioCanvas=function(){if(!rm&&!window.__lpRunning){window.__lpRunning=true;requestAnimationFrame(lp)}};
 addEventListener("resize",rs);rs();if(!rm)lp();
 var arch=$(".arch");
 addEventListener("pointermove",function(e){mx=e.clientX/W;my=e.clientY/H;cur=Date.now();if(!rm&&arch)arch.style.transform="perspective(800px) rotateY("+(mx-.5)*12+"deg) rotateX("+(.5-my)*8+"deg)"});
@@ -1428,10 +1429,15 @@ addEventListener('hashchange',r);r()})();
 
   window.__swanAudioControl={
     pauseForGame:function(){
+      window.__portfolioPaused=true;
+      document.documentElement.classList.add("in-game-paused");
       wasPlaying=!audio.paused;
       if(!audio.paused){clearInterval(fadeT);audio.pause()}
     },
     resumeFromGame:function(){
+      window.__portfolioPaused=false;
+      document.documentElement.classList.remove("in-game-paused");
+      if(window.__resumePortfolioCanvas)window.__resumePortfolioCanvas();
       if(wasPlaying&&!userPaused){wasPlaying=false;audio.play().catch(function(){})}
     },
     isPaused:function(){return audio.paused}

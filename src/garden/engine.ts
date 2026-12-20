@@ -232,7 +232,8 @@ export class GardenEngine {
 
   // Adaptive pixel ratio
   private slowFrames = 0;
-  private maxDpr = 2;
+  private maxDpr = 1.35;
+  private shadowFrame = 0;
 
   // Listeners for cleanup
   private boundResize: () => void;
@@ -265,7 +266,7 @@ export class GardenEngine {
       alpha: false,
     });
     this.isSoftwareGl = detectSoftwareGl(this.renderer.getContext());
-    this.maxDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.85);
+    this.maxDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35);
     this.renderer.setPixelRatio(this.maxDpr);
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -273,6 +274,8 @@ export class GardenEngine {
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createGardenTextures(maxAniso);
@@ -391,7 +394,12 @@ export class GardenEngine {
     if (!this.isSoftwareGl) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.18, 0.38, 0.88);
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, width >> 2), Math.max(1, height >> 2)),
+        0.18,
+        0.38,
+        0.88,
+      );
       this.composer.addPass(this.bloomPass);
       this.finishPass = new ShaderPass(StorybookFinishShader);
       this.composer.addPass(this.finishPass);
@@ -1389,6 +1397,10 @@ export class GardenEngine {
     this.updateWorldActors(rawDt);
     this.emitSnapshot(false);
 
+    if (!this.isSoftwareGl && (this.shadowFrame++ & 15) === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     if (this.composer && !this.isSoftwareGl) {
       this.composer.render();
     } else {
@@ -1397,10 +1409,10 @@ export class GardenEngine {
 
     // Adaptive DPR safeguard for slower GPUs
     if (!this.isSoftwareGl) {
-      if (rawDt > 0.036) {
+      if (rawDt > 0.028) {
         this.slowFrames++;
-        if (this.slowFrames > 35 && this.maxDpr > 1) {
-          this.maxDpr = Math.max(1, this.maxDpr - 0.25);
+        if (this.slowFrames > 24 && this.maxDpr > 0.75) {
+          this.maxDpr = Math.max(0.75, this.maxDpr - 0.15);
           this.renderer.setPixelRatio(this.maxDpr);
           this.handleResize();
           this.slowFrames = 0;
