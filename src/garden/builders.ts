@@ -16,56 +16,87 @@ export function buildStoneLantern(tex: GardenTextures, scale = 1): THREE.Group {
   const stoneMat = applyStorybookRim(
     new THREE.MeshStandardMaterial({
       map: tex.stone,
+      normalMap: tex.stoneNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: tex.stoneRoughness,
       color: 0xc2bdb6,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 1.0,
+      metalness: 0.03,
     }),
     0xffe6cc,
-    0.1,
+    0.12,
   );
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 0.26, 6), stoneMat);
-  base.position.y = 0.13;
-  g.add(base);
+  const bronzeMat = new THREE.MeshStandardMaterial({
+    color: 0x5c5042,
+    metalness: 0.72,
+    roughness: 0.36,
+  });
 
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.96, 6), stoneMat);
-  post.position.y = 0.72;
-  g.add(post);
+  // Sculpted Lathe stone pedestal & post silhouette
+  const baseProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.49, 0.0),
+    new THREE.Vector2(0.45, 0.14),
+    new THREE.Vector2(0.32, 0.28),
+    new THREE.Vector2(0.21, 0.36),
+    new THREE.Vector2(0.16, 0.74),
+    new THREE.Vector2(0.18, 1.05),
+    new THREE.Vector2(0.26, 1.2),
+    new THREE.Vector2(0.44, 1.28),
+    new THREE.Vector2(0.42, 1.38),
+    new THREE.Vector2(0.24, 1.38),
+  ];
+  const body = new THREE.Mesh(new THREE.LatheGeometry(baseProfile, 6), stoneMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
 
-  const shelf = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.22, 0.16, 6), stoneMat);
-  shelf.position.y = 1.28;
-  g.add(shelf);
-
+  // Glowing shoji fire-box chamber framed by slender bronze lattice posts
   const lampMat = new THREE.MeshStandardMaterial({
     map: tex.shoji,
-    color: 0xfff0cc,
+    color: 0xfff2d2,
     emissive: 0xffba66,
-    emissiveIntensity: 1.05,
-    roughness: 0.42,
+    emissiveIntensity: 1.38,
+    roughness: 0.38,
   });
-  const chamber = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.42, 6), lampMat);
-  chamber.position.y = 1.54;
+  const chamber = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.42, 6), lampMat);
+  chamber.position.y = 1.56;
   g.add(chamber);
 
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.36, 6), stoneMat);
-  roof.position.y = 1.92;
-  g.add(roof);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const mullion = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.45, 4), bronzeMat);
+    mullion.position.set(Math.cos(a) * 0.245, 1.56, Math.sin(a) * 0.245);
+    g.add(mullion);
+  }
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), stoneMat);
-  finial.position.y = 2.15;
-  g.add(finial);
+  // Gently flared pagoda stone roof + lotus finial (hoju)
+  const roofProfile = [
+    new THREE.Vector2(0.64, 0.0),
+    new THREE.Vector2(0.56, 0.09),
+    new THREE.Vector2(0.32, 0.24),
+    new THREE.Vector2(0.12, 0.36),
+    new THREE.Vector2(0.1, 0.42),
+    new THREE.Vector2(0.11, 0.49),
+    new THREE.Vector2(0.0, 0.59),
+  ];
+  const roof = new THREE.Mesh(new THREE.LatheGeometry(roofProfile, 6), stoneMat);
+  roof.position.y = 1.76;
+  roof.castShadow = true;
+  g.add(roof);
 
   const halo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: tex.glowSprite,
       color: 0xffd299,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.56,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
-  halo.scale.set(2.2, 2.2, 1);
-  halo.position.y = 1.54;
+  halo.scale.set(2.4, 2.4, 1);
+  halo.position.y = 1.56;
   g.add(halo);
 
   g.scale.setScalar(scale);
@@ -84,23 +115,39 @@ export function buildMoonGateWall(
   const g = new THREE.Group();
   const plasterMat = new THREE.MeshStandardMaterial({
     map: tex.plaster,
+    normalMap: tex.plasterNormal,
+    normalScale: new THREE.Vector2(0.6, 0.6),
     color: 0xe6dfd6,
     roughness: 0.92,
   });
   const stoneBaseMat = new THREE.MeshStandardMaterial({
     map: tex.stone,
+    normalMap: tex.stoneNormal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: tex.stoneRoughness,
     color: 0x8e8d87,
-    roughness: 0.94,
+    roughness: 1.0,
   });
   const roofMat = new THREE.MeshStandardMaterial({
     map: tex.roofTile,
+    normalMap: tex.roofTileNormal,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: tex.roofTileRoughness,
     color: 0x424852,
-    roughness: 0.72,
+    roughness: 1.0,
+    metalness: 0.14,
   });
   const darkTrimMat = new THREE.MeshStandardMaterial({
     map: tex.darkWood,
+    normalMap: tex.woodNormal,
+    normalScale: new THREE.Vector2(0.65, 0.65),
     color: 0x3b2c27,
-    roughness: 0.78,
+    roughness: 0.68,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd4a95d,
+    metalness: 0.85,
+    roughness: 0.28,
   });
 
   // Outer wall with sculpted opening hole
@@ -115,7 +162,6 @@ export function buildMoonGateWall(
   if (shapeKind === 'circle') {
     hole.absarc(0, 2.75, 2.55, 0, Math.PI * 2, true);
   } else {
-    // Classic 4-lobe quatrefoil flower moon gate
     const cx = 0;
     const cy = 2.85;
     const pts = 64;
@@ -148,18 +194,26 @@ export function buildMoonGateWall(
   for (const sx of [-4.1, 4.1]) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 1.05), stoneBaseMat);
     base.position.set(sx, 0.35, 0);
+    base.receiveShadow = true;
     g.add(base);
   }
 
-  // Dark scalloped slate coping roof along the top
+  // Dark scalloped slate coping roof along the top with upturned end finials
   const roofL = new THREE.Mesh(new THREE.BoxGeometry(13.1, 0.38, 1.85), roofMat);
   roofL.position.set(0, 6.45, 0);
+  roofL.castShadow = true;
   g.add(roofL);
 
   const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 13.4, 8), roofMat);
   ridge.rotation.z = Math.PI / 2;
   ridge.position.set(0, 6.82, 0);
   g.add(ridge);
+
+  for (const sx of [-6.75, 6.75]) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), brassMat);
+    cap.position.set(sx, 6.88, 0);
+    g.add(cap);
+  }
 
   // Curved inner frame trim ring for crisp contrast
   if (shapeKind === 'circle') {
@@ -171,7 +225,7 @@ export function buildMoonGateWall(
     g.add(ringBack);
   }
 
-  // Side carved lattice window frame
+  // Side carved lattice window frame with warm glowing shoji pane
   for (const sx of [-4.6, 4.6]) {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.92), darkTrimMat);
     frame.position.set(sx, 3.2, 0);
@@ -181,7 +235,8 @@ export function buildMoonGateWall(
       new THREE.MeshStandardMaterial({
         map: tex.shoji,
         emissive: 0xffc47e,
-        emissiveIntensity: 0.42,
+        emissiveIntensity: 0.65,
+        roughness: 0.42,
       }),
     );
     pane.position.set(sx, 3.2, 0);
@@ -199,8 +254,16 @@ export function buildStoneArchBridge(tex: GardenTextures, scale = 1): THREE.Grou
   const g = new THREE.Group();
   const stoneMat = new THREE.MeshStandardMaterial({
     map: tex.stone,
+    normalMap: tex.stoneNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: tex.stoneRoughness,
     color: 0xa29f98,
-    roughness: 0.9,
+    roughness: 1.0,
+  });
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0x625f58,
+    roughness: 0.62,
+    metalness: 0.18,
   });
 
   const steps = 13;
@@ -208,9 +271,11 @@ export function buildStoneArchBridge(tex: GardenTextures, scale = 1): THREE.Grou
     const u = i / steps - 0.5;
     const x = u * 9.5;
     const y = 0.25 + Math.cos(u * Math.PI) * 1.45;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.32, 3.0), stoneMat);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.34, 3.0), stoneMat);
     slab.position.set(x, y, 0);
     slab.rotation.z = -Math.sin(u * Math.PI) * 0.42;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
     g.add(slab);
   }
 
@@ -222,14 +287,21 @@ export function buildStoneArchBridge(tex: GardenTextures, scale = 1): THREE.Grou
       new THREE.Vector3(2.4, 2.05, sz),
       new THREE.Vector3(4.8, 0.95, sz),
     ]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 20, 0.12, 8, false), stoneMat));
+    const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 20, 0.12, 8, false), stoneMat);
+    rail.castShadow = true;
+    g.add(rail);
 
     for (const px of [-4.6, -2.3, 0, 2.3, 4.6]) {
       const u = px / 9.5;
       const by = 0.25 + Math.cos(u * Math.PI) * 1.45;
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.92, 0.24), stoneMat);
       post.position.set(px, by + 0.46, sz);
+      post.castShadow = true;
       g.add(post);
+
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), capMat);
+      orb.position.set(px, by + 0.98, sz);
+      g.add(orb);
     }
   }
 
@@ -239,25 +311,61 @@ export function buildStoneArchBridge(tex: GardenTextures, scale = 1): THREE.Grou
 
 /**
  * Classical dark-timber lakeside pavilion with upturned slate roof tiles,
- * lattice railing, and warm glowing hanging hexagonal lantern (Images 2 & 3).
+ * brass eave bells, lattice railing, and warm glowing hanging hexagonal lantern.
  */
 export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ map: tex.stone, color: 0x99968f, roughness: 0.92 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ map: tex.darkWood, color: 0x3b2c27, roughness: 0.78 });
-  const roofMat = new THREE.MeshStandardMaterial({ map: tex.roofTile, color: 0x3d434d, roughness: 0.68 });
-  const plasterMat = new THREE.MeshStandardMaterial({ map: tex.plaster, color: 0xe6dfd6, roughness: 0.9 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: tex.stone,
+    normalMap: tex.stoneNormal,
+    roughnessMap: tex.stoneRoughness,
+    color: 0x99968f,
+    roughness: 1.0,
+  });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    map: tex.darkWood,
+    normalMap: tex.woodNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    color: 0x3b2c27,
+    roughness: 0.64,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: tex.roofTile,
+    normalMap: tex.roofTileNormal,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: tex.roofTileRoughness,
+    color: 0x3d434d,
+    roughness: 1.0,
+    metalness: 0.16,
+  });
+  const plasterMat = new THREE.MeshStandardMaterial({
+    map: tex.plaster,
+    normalMap: tex.plasterNormal,
+    color: 0xe6dfd6,
+    roughness: 0.9,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xdca955,
+    metalness: 0.88,
+    roughness: 0.26,
+  });
 
   // Stone piers rising from pond
   for (const sx of [-2.4, 2.4]) {
     for (const sz of [-2.4, 2.4]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.5, 0.7), stoneMat);
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.74, 1.5, 0.74), stoneMat);
       pier.position.set(sx, 0.45, sz);
       g.add(pier);
+      // Stone column plinth
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.22, 8), stoneMat);
+      plinth.position.set(sx, 1.72, sz);
+      g.add(plinth);
     }
   }
   const deck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.55, 6.2), stoneMat);
   deck.position.y = 1.35;
+  deck.receiveShadow = true;
+  deck.castShadow = true;
   g.add(deck);
 
   // Dark timber columns
@@ -265,6 +373,7 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
     for (const sz of [-2.4, 2.4]) {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 3.8, 10), darkWoodMat);
       col.position.set(sx, 3.5, sz);
+      col.castShadow = true;
       g.add(col);
     }
   }
@@ -272,12 +381,16 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
   // Carved low wall + railing
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.1, 0.24), plasterMat);
   backWall.position.set(0, 2.15, -2.35);
+  backWall.receiveShadow = true;
   g.add(backWall);
 
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 4.9), darkWoodMat);
     rail.position.set(side * 2.4, 2.55, 0);
     g.add(rail);
+    const lowRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 4.9), darkWoodMat);
+    lowRail.position.set(side * 2.4, 1.95, 0);
+    g.add(lowRail);
   }
   const frontRail = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.16, 0.18), darkWoodMat);
   frontRail.position.set(0, 2.55, 2.4);
@@ -287,14 +400,24 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
   const lowerEaves = new THREE.Mesh(new THREE.ConeGeometry(5.8, 1.9, 4), roofMat);
   lowerEaves.rotation.y = Math.PI / 4;
   lowerEaves.position.y = 6.0;
+  lowerEaves.castShadow = true;
   g.add(lowerEaves);
 
   const upperCrown = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.5, 4), roofMat);
   upperCrown.rotation.y = Math.PI / 4;
   upperCrown.position.y = 7.2;
+  upperCrown.castShadow = true;
   g.add(upperCrown);
 
-  // Upturned dark corner eave tips
+  // Brushed brass roof finial spire
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), brassMat);
+  finial.position.y = 8.05;
+  g.add(finial);
+  const finialTip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.55, 8), brassMat);
+  finialTip.position.y = 8.45;
+  g.add(finialTip);
+
+  // Upturned dark corner eave tips + delicate hanging brass wind-bells
   for (const sx of [-3.9, 3.9]) {
     for (const sz of [-3.9, 3.9]) {
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.25, 5), roofMat);
@@ -302,11 +425,15 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
       tip.rotation.z = -Math.sign(sx) * 0.65;
       tip.rotation.x = Math.sign(sz) * 0.65;
       g.add(tip);
+
+      const bell = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 8), brassMat);
+      bell.position.set(sx * 0.98, 5.15, sz * 0.98);
+      g.add(bell);
     }
   }
 
   // Hanging glowing hexagonal iron lantern
-  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6), darkWoodMat);
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6), brassMat);
   chain.position.set(0, 4.85, 1.95);
   g.add(chain);
 
@@ -315,7 +442,8 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
     new THREE.MeshStandardMaterial({
       map: tex.shoji,
       emissive: 0xffc472,
-      emissiveIntensity: 1.25,
+      emissiveIntensity: 1.48,
+      roughness: 0.36,
     }),
   );
   lantern.position.set(0, 4.18, 1.95);
@@ -330,12 +458,12 @@ export function buildLakesidePavilion(tex: GardenTextures, scale = 1): THREE.Gro
       map: tex.glowSprite,
       color: 0xffd292,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
-  glow.scale.set(2.5, 2.5, 1);
+  glow.scale.set(2.8, 2.8, 1);
   glow.position.set(0, 4.18, 1.95);
   g.add(glow);
 
@@ -349,6 +477,8 @@ export function buildSakuraTree(tex: GardenTextures, seed: number, scale = 1, le
 
   const barkMat = new THREE.MeshStandardMaterial({
     map: tex.bark,
+    normalMap: tex.barkNormal,
+    normalScale: new THREE.Vector2(1.05, 1.05),
     color: 0x4f3e3a,
     roughness: 0.94,
   });
@@ -428,6 +558,8 @@ export function buildWisteriaTree(tex: GardenTextures, seed: number, scale = 1):
 
   const barkMat = new THREE.MeshStandardMaterial({
     map: tex.bark,
+    normalMap: tex.barkNormal,
+    normalScale: new THREE.Vector2(0.95, 0.95),
     color: 0x4b3a44,
     roughness: 0.92,
   });
@@ -484,11 +616,18 @@ export function buildWisteriaTree(tex: GardenTextures, seed: number, scale = 1):
 export function buildWillowTree(tex: GardenTextures, seed: number, scale = 1): THREE.Group {
   const rng = seeded(seed);
   const g = new THREE.Group();
-  const barkMat = new THREE.MeshStandardMaterial({ map: tex.bark, color: 0x4b4238, roughness: 0.94 });
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: tex.bark,
+    normalMap: tex.barkNormal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    color: 0x4b4238,
+    roughness: 0.94,
+  });
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x5c8058, roughness: 0.86, side: THREE.DoubleSide });
 
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 4.6, 8), barkMat);
   trunk.position.y = 2.3;
+  trunk.castShadow = true;
   g.add(trunk);
 
   for (let i = 0; i < 6; i++) {
@@ -520,7 +659,14 @@ export function buildWillowTree(tex: GardenTextures, seed: number, scale = 1): T
 export function buildMossyBank(tex: GardenTextures, seed: number, flowerTint = 0xf29bc0): THREE.Group {
   const rng = seeded(seed);
   const g = new THREE.Group();
-  const rockMat = new THREE.MeshStandardMaterial({ map: tex.stone, color: 0x6c6e62, roughness: 0.95 });
+  const rockMat = new THREE.MeshStandardMaterial({
+    map: tex.stone,
+    normalMap: tex.stoneNormal,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: tex.stoneRoughness,
+    color: 0x6c6e62,
+    roughness: 1.0,
+  });
   const bushMat = new THREE.MeshStandardMaterial({ color: 0x3b6342, roughness: 0.9 });
   const bloomMat = new THREE.MeshStandardMaterial({
     map: tex.sakuraCluster,
@@ -585,29 +731,42 @@ export function buildPortalArch(
   const vermilionMat = applyStorybookRim(
     new THREE.MeshStandardMaterial({
       map: tex.vermilionWood,
+      normalMap: tex.woodNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
       color: 0xe64a32,
       emissive: 0x802014,
-      emissiveIntensity: 0.12,
-      roughness: 0.52,
-      metalness: 0.05,
+      emissiveIntensity: 0.14,
+      roughness: 0.42,
+      metalness: 0.08,
     }),
     0xffc2a8,
-    0.16,
+    0.18,
   );
   const darkCapMat = new THREE.MeshStandardMaterial({
     map: tex.roofTile,
+    normalMap: tex.roofTileNormal,
+    roughnessMap: tex.roofTileRoughness,
     color: 0x2a2f36,
-    roughness: 0.65,
+    roughness: 1.0,
+    metalness: 0.2,
   });
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.85 });
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.82, metalness: 0.1 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xe0b25c, metalness: 0.9, roughness: 0.24 });
 
   for (const sx of [-4.4, 4.4]) {
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.25, 12), baseMat);
     foot.position.set(sx, 0.62, 0);
+    foot.receiveShadow = true;
     g.add(foot);
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 7.6, 12), vermilionMat);
     pillar.position.set(sx, 4.4, 0);
+    pillar.castShadow = true;
     g.add(pillar);
+    // Brass collar band near foot
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.05, 8, 16), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(sx, 1.26, 0);
+    g.add(collar);
   }
 
   // Curved vermilion upper lintel + dark slate kasagi cap
@@ -618,7 +777,9 @@ export function buildPortalArch(
     new THREE.Vector3(3.2, 7.75, 0),
     new THREE.Vector3(6.4, 8.1, 0),
   ]);
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(archCurve, 22, 0.34, 10, false), vermilionMat));
+  const lintel = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 22, 0.34, 10, false), vermilionMat);
+  lintel.castShadow = true;
+  g.add(lintel);
 
   const capCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-6.7, 8.5, 0),
@@ -627,29 +788,55 @@ export function buildPortalArch(
     new THREE.Vector3(3.3, 8.12, 0),
     new THREE.Vector3(6.7, 8.5, 0),
   ]);
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(capCurve, 22, 0.28, 8, false), darkCapMat));
+  const cap = new THREE.Mesh(new THREE.TubeGeometry(capCurve, 22, 0.28, 8, false), darkCapMat);
+  cap.castShadow = true;
+  g.add(cap);
+
+  for (const sx of [-6.75, 6.75]) {
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), goldMat);
+    tip.position.set(sx, 8.52, 0);
+    g.add(tip);
+  }
 
   const subBeam = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.48, 0.44), vermilionMat);
   subBeam.position.set(0, 6.2, 0);
+  subBeam.castShadow = true;
   g.add(subBeam);
 
   // Dark gilded center plaque
-  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.45, 0.26), baseMat);
+  const plaqueFrame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 1.58, 0.24), goldMat);
+  plaqueFrame.position.set(0, 7.1, 0.11);
+  g.add(plaqueFrame);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.36, 0.28), baseMat);
   plaque.position.set(0, 7.1, 0.14);
   g.add(plaque);
 
-  // Two warm glowing paper lanterns
+  // Two warm glowing paper lanterns with soft additive halos
   const lanternMat = new THREE.MeshStandardMaterial({
     map: tex.shoji,
     emissive: 0xffba6b,
-    emissiveIntensity: 1.15,
-    roughness: 0.4,
+    emissiveIntensity: 1.45,
+    roughness: 0.36,
   });
   for (const sx of [-3.2, 3.2]) {
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 10), lanternMat);
     orb.scale.set(0.92, 1.15, 0.92);
     orb.position.set(sx, 5.45, 0);
     g.add(orb);
+
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: tex.glowSprite,
+        color: 0xffc88a,
+        transparent: true,
+        opacity: 0.6,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    halo.scale.set(2.4, 2.4, 1);
+    halo.position.set(sx, 5.45, 0);
+    g.add(halo);
   }
 
   const veilMat = createPortalVeilMaterial(glowHex);
@@ -795,18 +982,44 @@ export function buildLotus(tex: GardenTextures, scale = 1, tint = 0xf8a8c9): THR
 
 export function buildMoonPavilion(tex: GardenTextures): THREE.Group {
   const g = new THREE.Group();
-  const baseMat = new THREE.MeshStandardMaterial({ map: tex.stone, color: 0xa6a29a, roughness: 0.88 });
-  const pillarMat = new THREE.MeshStandardMaterial({ map: tex.darkWood, color: 0x3f2e29, roughness: 0.72 });
-  const roofMat = new THREE.MeshStandardMaterial({ map: tex.roofTile, color: 0x3c434d, roughness: 0.66 });
+  const baseMat = new THREE.MeshStandardMaterial({
+    map: tex.stone,
+    normalMap: tex.stoneNormal,
+    roughnessMap: tex.stoneRoughness,
+    color: 0xa6a29a,
+    roughness: 1.0,
+  });
+  const pillarMat = new THREE.MeshStandardMaterial({
+    map: tex.darkWood,
+    normalMap: tex.woodNormal,
+    color: 0x3f2e29,
+    roughness: 0.62,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: tex.roofTile,
+    normalMap: tex.roofTileNormal,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: tex.roofTileRoughness,
+    color: 0x3c434d,
+    roughness: 1.0,
+    metalness: 0.18,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xe3b662,
+    metalness: 0.9,
+    roughness: 0.22,
+  });
   const shojiMat = new THREE.MeshStandardMaterial({
     map: tex.shoji,
     emissive: 0xffc67d,
-    emissiveIntensity: 0.78,
-    roughness: 0.45,
+    emissiveIntensity: 1.15,
+    roughness: 0.4,
   });
 
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 0.85, 12), baseMat);
   deck.position.y = 0.42;
+  deck.receiveShadow = true;
+  deck.castShadow = true;
   g.add(deck);
 
   const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 4.1, 8), shojiMat);
@@ -817,27 +1030,44 @@ export function buildMoonPavilion(tex: GardenTextures): THREE.Group {
     const a = (i / 8) * Math.PI * 2;
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 4.8, 8), pillarMat);
     p.position.set(Math.cos(a) * 4.5, 3.2, Math.sin(a) * 4.5);
+    p.castShadow = true;
     g.add(p);
+
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.3, 8), brassMat);
+    bell.position.set(Math.cos(a) * 6.5, 5.2, Math.sin(a) * 6.5);
+    g.add(bell);
   }
 
   const roofLower = new THREE.Mesh(new THREE.ConeGeometry(7.3, 2.5, 12), roofMat);
   roofLower.position.y = 6.7;
+  roofLower.castShadow = true;
   g.add(roofLower);
 
   const roofUpper = new THREE.Mesh(new THREE.ConeGeometry(4.4, 2.2, 12), roofMat);
   roofUpper.position.y = 8.9;
+  roofUpper.castShadow = true;
   g.add(roofUpper);
 
-  const spire = new THREE.Mesh(
-    new THREE.SphereGeometry(0.45, 12, 12),
-    new THREE.MeshStandardMaterial({
-      color: 0xffdc92,
-      emissive: 0xf2b454,
-      emissiveIntensity: 0.85,
-    }),
-  );
+  const spire = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 12), brassMat);
   spire.position.y = 10.25;
   g.add(spire);
+  const needle = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.15, 8), brassMat);
+  needle.position.y = 11.0;
+  g.add(needle);
+
+  const glow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: tex.glowSprite,
+      color: 0xffd79e,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  glow.scale.set(9.5, 9.5, 1);
+  glow.position.y = 3.0;
+  g.add(glow);
 
   return g;
 }
@@ -848,12 +1078,29 @@ export function buildMoonPavilion(tex: GardenTextures): THREE.Group {
 export function buildKoiBridge(tex: GardenTextures, scale = 1): THREE.Group {
   const g = new THREE.Group();
   const vermilionMat = applyStorybookRim(
-    new THREE.MeshStandardMaterial({ map: tex.vermilionWood, color: 0xe64830, roughness: 0.52 }),
+    new THREE.MeshStandardMaterial({
+      map: tex.vermilionWood,
+      normalMap: tex.woodNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      color: 0xe64830,
+      roughness: 0.42,
+      metalness: 0.08,
+    }),
     0xffc0a8,
-    0.14,
+    0.16,
   );
-  const stoneMat = new THREE.MeshStandardMaterial({ map: tex.stone, color: 0x99968f, roughness: 0.88 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.6 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: tex.stone,
+    normalMap: tex.stoneNormal,
+    roughnessMap: tex.stoneRoughness,
+    color: 0x99968f,
+    roughness: 1.0,
+  });
+  const bronzeMat = new THREE.MeshStandardMaterial({
+    color: 0xdca955,
+    metalness: 0.88,
+    roughness: 0.25,
+  });
 
   const steps = 15;
   for (let i = 0; i <= steps; i++) {
@@ -863,8 +1110,32 @@ export function buildKoiBridge(tex: GardenTextures, scale = 1): THREE.Group {
     const plank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 1.24), stoneMat);
     plank.position.set(0, y, z);
     plank.rotation.x = Math.sin(u * Math.PI) * 0.38;
+    plank.castShadow = true;
+    plank.receiveShadow = true;
     g.add(plank);
   }
+
+  // Sculpted dark arch rib beneath bridge deck
+  for (const sx of [-2.35, 2.35]) {
+    const archRib = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx, 0.1, -8),
+      new THREE.Vector3(sx, 1.8, -4),
+      new THREE.Vector3(sx, 2.5, 0),
+      new THREE.Vector3(sx, 1.8, 4),
+      new THREE.Vector3(sx, 0.1, 8),
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(archRib, 22, 0.24, 8, false), vermilionMat));
+  }
+
+  const giboshiProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.18, 0.0),
+    new THREE.Vector2(0.15, 0.1),
+    new THREE.Vector2(0.2, 0.22),
+    new THREE.Vector2(0.12, 0.34),
+    new THREE.Vector2(0.0, 0.44),
+  ];
+  const giboshiGeo = new THREE.LatheGeometry(giboshiProfile, 10);
 
   for (const sx of [-2.6, 2.6]) {
     const railTop = new THREE.CatmullRomCurve3([
@@ -874,7 +1145,9 @@ export function buildKoiBridge(tex: GardenTextures, scale = 1): THREE.Group {
       new THREE.Vector3(sx, 3.55, 4),
       new THREE.Vector3(sx, 1.9, 8),
     ]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(railTop, 24, 0.14, 8, false), vermilionMat));
+    const rTop = new THREE.Mesh(new THREE.TubeGeometry(railTop, 24, 0.14, 8, false), vermilionMat);
+    rTop.castShadow = true;
+    g.add(rTop);
 
     const railMid = new THREE.CatmullRomCurve3([
       new THREE.Vector3(sx, 1.35, -8),
@@ -890,10 +1163,11 @@ export function buildKoiBridge(tex: GardenTextures, scale = 1): THREE.Group {
       const baseY = 0.5 + Math.cos(u * Math.PI) * 2.25;
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.65, 0.26), vermilionMat);
       post.position.set(sx, baseY + 0.82, pz);
+      post.castShadow = true;
       g.add(post);
 
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.28, 6), capMat);
-      cap.position.set(sx, baseY + 1.82, pz);
+      const cap = new THREE.Mesh(giboshiGeo, bronzeMat);
+      cap.position.set(sx, baseY + 1.64, pz);
       g.add(cap);
     }
   }
@@ -907,15 +1181,36 @@ export function buildCrystal(colorHex: number, scale = 1): THREE.Group {
   const mat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.42,
-    roughness: 0.18,
-    metalness: 0.15,
+    emissiveIntensity: 0.72,
+    roughness: 0.14,
+    metalness: 0.26,
     transparent: true,
     opacity: 0.88,
   });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.55,
+  });
   const main = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), mat);
-  main.scale.set(0.68, 1.8, 0.68);
+  main.scale.set(0.68, 1.9, 0.68);
   g.add(main);
+
+  const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
+  innerCore.scale.set(0.55, 1.6, 0.55);
+  g.add(innerCore);
+
+  // Secondary angled shard crystals for richer silhouette
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), mat);
+    shard.scale.set(0.52, 1.5, 0.52);
+    shard.position.set(Math.cos(a) * 0.42, -0.35, Math.sin(a) * 0.42);
+    shard.rotation.z = -Math.cos(a) * 0.45;
+    shard.rotation.x = Math.sin(a) * 0.45;
+    g.add(shard);
+  }
+
   g.scale.setScalar(scale);
   return g;
 }
@@ -1250,3 +1545,31 @@ export function buildAvatarMesh(config: AvatarConfig, tex: GardenTextures): Avat
     trailMode: config.trail,
   };
 }
+
+/**
+ * Single sculpted paper sky-lantern geometry suitable for InstancedMesh rendering.
+ */
+export function createSkyLanternGeometry(): THREE.LatheGeometry {
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.18, 0.02),
+    new THREE.Vector2(0.24, 0.14),
+    new THREE.Vector2(0.32, 0.42),
+    new THREE.Vector2(0.34, 0.62),
+    new THREE.Vector2(0.26, 0.78),
+    new THREE.Vector2(0.14, 0.84),
+    new THREE.Vector2(0.0, 0.84),
+  ];
+  return new THREE.LatheGeometry(profile, 8);
+}
+
+/**
+ * Delicate cupped blossom petal geometry for instanced petals resting on water.
+ */
+export function createFloatingPetalGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.CircleGeometry(0.18, 7);
+  geo.rotateX(-Math.PI / 2);
+  geo.scale(1.3, 1, 0.82);
+  return geo;
+}
+

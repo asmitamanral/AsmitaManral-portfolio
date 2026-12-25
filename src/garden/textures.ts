@@ -21,6 +21,16 @@ export interface GardenTextures {
   petalSprite: THREE.CanvasTexture;
   moon: THREE.CanvasTexture;
   toonRamp: THREE.DataTexture;
+  // Procedural PBR maps (non-color / linear space)
+  stoneNormal: THREE.DataTexture;
+  stoneRoughness: THREE.DataTexture;
+  plasterNormal: THREE.DataTexture;
+  barkNormal: THREE.DataTexture;
+  woodNormal: THREE.DataTexture;
+  roofTileNormal: THREE.DataTexture;
+  roofTileRoughness: THREE.DataTexture;
+  grassNormal: THREE.DataTexture;
+  waterNormal: THREE.DataTexture;
   dispose: () => void;
 }
 
@@ -59,6 +69,127 @@ function finishTex(
   }
   tex.needsUpdate = true;
   return tex;
+}
+
+function tileableValueNoise(x: number, y: number, period: number, seed: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const hash = (ix: number, iy: number): number => {
+    const px = ((ix % period) + period) % period;
+    const py = ((iy % period) + period) % period;
+    let h = Math.imul(px + seed * 31, 374761393) ^ Math.imul(py + seed * 17, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const a = hash(xi, yi);
+  const b = hash(xi + 1, yi);
+  const c = hash(xi, yi + 1);
+  const d = hash(xi + 1, yi + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
+function buildNormalFromHeight(
+  height: Float32Array,
+  size: number,
+  strength: number,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  const at = (x: number, y: number): number => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    return height[wy * size + wx];
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Sobel gradient for smooth artifact-free normals
+      const tl = at(x - 1, y - 1);
+      const t = at(x, y - 1);
+      const tr = at(x + 1, y - 1);
+      const l = at(x - 1, y);
+      const r = at(x + 1, y);
+      const bl = at(x - 1, y + 1);
+      const b = at(x, y + 1);
+      const br = at(x + 1, y + 1);
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const nz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, nz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildRoughnessFromHeight(
+  height: Float32Array,
+  size: number,
+  minR: number,
+  maxR: number,
+  invert = false,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const h = invert ? 1 - height[i] : height[i];
+    const v = Math.max(0, Math.min(255, Math.round((minR + (maxR - minR) * h) * 255)));
+    const idx = i * 4;
+    data[idx] = v;
+    data[idx + 1] = v;
+    data[idx + 2] = v;
+    data[idx + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeTileableFbm(size: number, baseFreq: number, octaves: number, seed: number): Float32Array {
+  const out = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      let sum = 0;
+      let amp = 0.5;
+      let freq = baseFreq;
+      let norm = 0;
+      for (let o = 0; o < octaves; o++) {
+        sum += tileableValueNoise(u * freq, v * freq, Math.max(1, Math.round(freq)), seed + o * 13) * amp;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2;
+      }
+      out[y * size + x] = sum / norm;
+    }
+  }
+  return out;
 }
 
 function drawBlossom(
@@ -683,6 +814,84 @@ export function createGardenTextures(maxAnisotropy: number): GardenTextures {
   toonRamp.needsUpdate = true;
   track(toonRamp);
 
+  // 20. Procedural PBR Normal & Roughness maps (256x256 seamless heightfields, linear space)
+  const pbrSize = 256;
+
+  // Stone: pitted granite + mossy grain
+  const stoneHeight = makeTileableFbm(pbrSize, 6, 4, 11);
+  const stoneNormal = track(buildNormalFromHeight(stoneHeight, pbrSize, 2.2));
+  const stoneRoughness = track(buildRoughnessFromHeight(stoneHeight, pbrSize, 0.62, 0.96, true));
+
+  // Plaster: soft hand-troweled stucco
+  const plasterHeight = makeTileableFbm(pbrSize, 5, 3, 23);
+  const plasterNormal = track(buildNormalFromHeight(plasterHeight, pbrSize, 0.95));
+
+  // Bark: vertically stretched deep fissures
+  const barkHeight = new Float32Array(pbrSize * pbrSize);
+  for (let y = 0; y < pbrSize; y++) {
+    const v = y / pbrSize;
+    for (let x = 0; x < pbrSize; x++) {
+      const u = x / pbrSize;
+      const ridge =
+        tileableValueNoise(u * 22, v * 3, 22, 31) * 0.6 +
+        tileableValueNoise(u * 44, v * 6, 44, 37) * 0.25 +
+        tileableValueNoise(u * 10, v * 10, 10, 41) * 0.15;
+      barkHeight[y * pbrSize + x] = ridge;
+    }
+  }
+  const barkNormal = track(buildNormalFromHeight(barkHeight, pbrSize, 3.0, 1, 2));
+
+  // Wood: horizontal timber grain
+  const woodHeight = new Float32Array(pbrSize * pbrSize);
+  for (let y = 0; y < pbrSize; y++) {
+    const v = y / pbrSize;
+    for (let x = 0; x < pbrSize; x++) {
+      const u = x / pbrSize;
+      woodHeight[y * pbrSize + x] =
+        tileableValueNoise(u * 3, v * 28, 28, 53) * 0.72 +
+        tileableValueNoise(u * 6, v * 56, 56, 59) * 0.28;
+    }
+  }
+  const woodNormal = track(buildNormalFromHeight(woodHeight, pbrSize, 1.35, 1, 2));
+
+  // Roof tile: crisp scalloped clay/slate overlap depth + glazed ridge roughness contrast
+  const roofHeight = new Float32Array(pbrSize * pbrSize);
+  const rows = 12;
+  const cols = 12;
+  for (let y = 0; y < pbrSize; y++) {
+    const v = (y / pbrSize) * rows;
+    const rf = v - Math.floor(v);
+    for (let x = 0; x < pbrSize; x++) {
+      const u = (x / pbrSize) * cols;
+      const cf = u - Math.floor(u) - 0.5;
+      const arch = Math.sqrt(Math.max(0, 0.25 - cf * cf)) * 2.0; // 0..1 barrel curve
+      const lip = rf * 0.45; // stepped row overlap
+      roofHeight[y * pbrSize + x] = Math.min(1, arch * 0.62 + lip * 0.38);
+    }
+  }
+  const roofTileNormal = track(buildNormalFromHeight(roofHeight, pbrSize, 2.8, 2, 1));
+  const roofTileRoughness = track(buildRoughnessFromHeight(roofHeight, pbrSize, 0.38, 0.82, true, 2, 1));
+
+  // Grass: soft mossy clusters
+  const grassHeight = makeTileableFbm(pbrSize, 10, 3, 71);
+  const grassNormal = track(buildNormalFromHeight(grassHeight, pbrSize, 1.45, 16, 16));
+
+  // Water: smooth tileable ripple heightfield for GLSL dual-scroll normal perturbation
+  const waterHeight = new Float32Array(pbrSize * pbrSize);
+  for (let y = 0; y < pbrSize; y++) {
+    const v = (y / pbrSize) * Math.PI * 2;
+    for (let x = 0; x < pbrSize; x++) {
+      const u = (x / pbrSize) * Math.PI * 2;
+      const h =
+        Math.sin(u * 2 + Math.cos(v * 3) * 0.8) * 0.28 +
+        Math.cos(v * 3 - Math.sin(u * 2) * 0.7) * 0.24 +
+        Math.sin((u + v) * 4) * 0.14 +
+        tileableValueNoise((x / pbrSize) * 8, (y / pbrSize) * 8, 8, 97) * 0.34;
+      waterHeight[y * pbrSize + x] = h * 0.5 + 0.5;
+    }
+  }
+  const waterNormal = track(buildNormalFromHeight(waterHeight, pbrSize, 1.65));
+
   return {
     grass,
     stone,
@@ -704,6 +913,15 @@ export function createGardenTextures(maxAnisotropy: number): GardenTextures {
     petalSprite,
     moon,
     toonRamp,
+    stoneNormal,
+    stoneRoughness,
+    plasterNormal,
+    barkNormal,
+    woodNormal,
+    roofTileNormal,
+    roofTileRoughness,
+    grassNormal,
+    waterNormal,
     dispose: () => {
       all.forEach((t) => t.dispose());
     },

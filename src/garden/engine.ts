@@ -8,6 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { PORTALS, REALMS, realmAtT } from './data';
 import { createGardenTextures, type GardenTextures } from './textures';
 import {
+  createLightShaftMaterial,
   createSkyMaterial,
   createWaterMaterial,
   createWaterfallMaterial,
@@ -33,9 +34,11 @@ import {
   buildThornHazard,
   buildWillowTree,
   buildWisteriaTree,
+  createFloatingPetalGeometry,
+  createSkyLanternGeometry,
   type AvatarRig,
 } from './builders';
-import { DEFAULT_AVATAR, type AvatarConfig } from './rewards';
+import { DEFAULT_AVATAR, getPaletteById, type AvatarConfig } from './rewards';
 
 export type EngineMode = 'explore' | 'playing' | 'paused' | 'gameover' | 'victory';
 
@@ -151,11 +154,14 @@ export class GardenEngine {
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
+  private companionLight: THREE.PointLight;
+  private sanctumLight: THREE.PointLight;
   private fog: THREE.FogExp2;
   private skyMat: THREE.ShaderMaterial;
   private waterMat: THREE.ShaderMaterial;
   private waterfallMat: THREE.ShaderMaterial;
   private portalVeils: THREE.ShaderMaterial[] = [];
+  private lightShaftMats: THREE.ShaderMaterial[] = [];
   private moonMesh: THREE.Mesh;
 
   // Reusable color & vector temporaries (zero GC in render loop)
@@ -169,12 +175,21 @@ export class GardenEngine {
   private tmpUp = new THREE.Vector3(0, 1, 0);
   private tmpPos = new THREE.Vector3();
   private tmpLook = new THREE.Vector3();
+  private tmpDummy = new THREE.Object3D();
 
   // Trail & Actors
   private curve: THREE.CatmullRomCurve3;
   private swans: { group: THREE.Group; cx: number; cz: number; rx: number; rz: number; speed: number; phase: number }[] = [];
   private koiList: { group: THREE.Group; tail: THREE.Mesh; cx: number; cz: number; r: number; speed: number; phase: number }[] = [];
   private floatingCrystals: { group: THREE.Group; baseY: number; phase: number }[] = [];
+
+  // Instanced ambient layers
+  private skyLanterns!: THREE.InstancedMesh;
+  private skyLanternData: { x: number; y: number; z: number; baseY: number; speed: number; phase: number; scale: number; rot: number }[] = [];
+  private waterPetals!: THREE.InstancedMesh;
+  private waterPetalData: { x: number; z: number; phase: number; scale: number; rot: number }[] = [];
+
+  // Particle systems
   private petals: THREE.Points;
   private petalPositions: Float32Array;
   private fireflies: THREE.Points;
@@ -182,6 +197,17 @@ export class GardenEngine {
   private trailSparkles: THREE.Points;
   private trailSparklePos: Float32Array;
   private trailSparkleCursor = 0;
+  private burstPoints!: THREE.Points;
+  private burstPos!: Float32Array;
+  private burstVel!: Float32Array;
+  private burstLife!: Float32Array;
+  private burstCursor = 0;
+  private waterfallMist!: THREE.Points;
+  private waterfallMistPos!: Float32Array;
+  private waterfallMistOrigin = new THREE.Vector3();
+  private sanctumMotes!: THREE.Points;
+  private sanctumMotePos!: Float32Array;
+  private sanctumMoteOrigin = new THREE.Vector3();
 
   // Avatar
   private avatarConfig: AvatarConfig;
@@ -303,20 +329,32 @@ export class GardenEngine {
     if (!this.isSoftwareGl) {
       this.keyLight.castShadow = true;
       this.keyLight.shadow.mapSize.set(1024, 1024);
-      this.keyLight.shadow.camera.near = 4;
-      this.keyLight.shadow.camera.far = 120;
-      const d = 34;
+      this.keyLight.shadow.camera.near = 6;
+      this.keyLight.shadow.camera.far = 110;
+      const d = 28;
       this.keyLight.shadow.camera.left = -d;
       this.keyLight.shadow.camera.right = d;
       this.keyLight.shadow.camera.top = d;
       this.keyLight.shadow.camera.bottom = -d;
       this.keyLight.shadow.bias = -0.0005;
+      this.keyLight.shadow.normalBias = 0.03;
     }
     this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0xffd9f0, 0.65);
+    this.rimLight = new THREE.DirectionalLight(0xffd9f0, 0.72);
     this.rimLight.position.set(-22, 16, -60);
     this.scene.add(this.rimLight);
+
+    // Subtle emissive local light pools (no shadow cost, short radius)
+    const initPal = getPaletteById(this.avatarConfig.palette);
+    this.companionLight = new THREE.PointLight(new THREE.Color(initPal.glow), 2.4, 16, 1.8);
+    this.companionLight.position.set(0, 2.0, 6);
+    this.scene.add(this.companionLight);
+
+    this.sanctumLight = new THREE.PointLight(0xaee6ff, 2.8, 28, 1.6);
+    this.sanctumLight.position.set(0, 4.5, -80);
+    this.scene.add(this.sanctumLight);
 
     // Sky dome
     this.skyMat = createSkyMaterial();
@@ -354,9 +392,9 @@ export class GardenEngine {
     // Trail spline
     this.curve = new THREE.CatmullRomCurve3(TRAIL_POINTS.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
 
-    // Water plane
-    this.waterMat = createWaterMaterial();
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 290, 40, 44), this.waterMat);
+    // Water plane with procedural normal map + GLSL Fresnel/caustics shader
+    this.waterMat = createWaterMaterial(this.textures.waterNormal);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 290, 48, 52), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, -0.05, -80);
     this.scene.add(water);
@@ -365,6 +403,7 @@ export class GardenEngine {
 
     // Build garden world
     this.buildTrailAndBanks();
+    this.buildInstancedAtmosphere();
     this.buildLandmarks();
     this.buildActors();
 
@@ -384,21 +423,24 @@ export class GardenEngine {
     this.trailSparklePos = sparklePos;
     this.scene.add(this.trailSparkles);
 
+    this.buildBurstSystem();
+    this.buildLandmarkParticles();
+
     // Avatar setup
     this.avatarRig = buildAvatarMesh(this.avatarConfig, this.textures);
     this.avatarGroup.add(this.avatarRig.root);
     this.scene.add(this.avatarGroup);
     this.scene.add(this.gameGroup);
 
-    // Post-processing only on hardware GPUs (calmer bloom so details stay razor crisp)
+    // Post-processing only on hardware GPUs (quarter-res selective bloom + cinema color grading)
     if (!this.isSoftwareGl) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, width >> 2), Math.max(1, height >> 2)),
-        0.18,
-        0.38,
-        0.88,
+        0.24,
+        0.42,
+        0.82,
       );
       this.composer.addPass(this.bloomPass);
       this.finishPass = new ShaderPass(StorybookFinishShader);
@@ -439,15 +481,19 @@ export class GardenEngine {
     const rng = seeded(42);
     const stoneMat = new THREE.MeshStandardMaterial({
       map: this.textures.stone,
-      color: 0xbcb6ae,
-      roughness: 0.9,
-      metalness: 0.02,
+      normalMap: this.textures.stoneNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: this.textures.stoneRoughness,
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.04,
     });
-    const slabGeo = new THREE.CylinderGeometry(1.42, 1.6, 0.28, 7);
+    const slabGeo = new THREE.CylinderGeometry(1.42, 1.62, 0.28, 7);
 
-    // Stepping stones along the spline
+    // Stepping stones along the spline with per-instance tint variation
     const stoneCount = 92;
     const stoneInst = new THREE.InstancedMesh(slabGeo, stoneMat, stoneCount);
+    const stoneTints = [0xc2bcb4, 0xb5afa7, 0xccc6be, 0xa8aba0, 0xbdb6ad];
     const dummy = new THREE.Object3D();
     for (let i = 0; i < stoneCount; i++) {
       const u = i / (stoneCount - 1);
@@ -461,17 +507,23 @@ export class GardenEngine {
       dummy.scale.set(sx, 1, sz);
       dummy.updateMatrix();
       stoneInst.setMatrixAt(i, dummy.matrix);
+      this.tmpColorA.setHex(stoneTints[i % stoneTints.length]);
+      stoneInst.setColorAt(i, this.tmpColorA);
     }
     stoneInst.receiveShadow = true;
     stoneInst.instanceMatrix.needsUpdate = true;
+    if (stoneInst.instanceColor) stoneInst.instanceColor.needsUpdate = true;
     this.scene.add(stoneInst);
 
-    // Richer mossy banks closer to the water edges
+    // Richer mossy banks closer to the water edges with PBR normal map & per-instance tint
     const grassMat = new THREE.MeshStandardMaterial({
       map: this.textures.grass,
-      color: 0x4c704e,
-      roughness: 0.96,
+      normalMap: this.textures.grassNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      color: 0xffffff,
+      roughness: 0.94,
     });
+    const grassTints = [0x4c704e, 0x426646, 0x567954, 0x47684b];
     const moundGeo = new THREE.SphereGeometry(1, 14, 10);
     const meadowSpots: { x: number; z: number; sx: number; sy: number; sz: number }[] = [];
     for (let i = 0; i < 42; i++) {
@@ -495,8 +547,12 @@ export class GardenEngine {
       dummy.scale.set(m.sx, m.sy, m.sz);
       dummy.updateMatrix();
       moundInst.setMatrixAt(i, dummy.matrix);
+      this.tmpColorA.setHex(grassTints[i % grassTints.length]);
+      moundInst.setColorAt(i, this.tmpColorA);
     }
+    moundInst.receiveShadow = true;
     moundInst.instanceMatrix.needsUpdate = true;
+    if (moundInst.instanceColor) moundInst.instanceColor.needsUpdate = true;
     this.scene.add(moundInst);
 
     // Instanced garden flowers & grass tufts on the mossy banks
@@ -601,6 +657,120 @@ export class GardenEngine {
     }
   }
 
+  /**
+   * High-impact, single-draw-call InstancedMesh layers:
+   * - Glowing drifting sky lanterns floating overhead
+   * - Shoreline swaying reeds framing pond edges
+   * - Cupped sakura blossom petals floating on the water surface
+   */
+  private buildInstancedAtmosphere(): void {
+    const rng = seeded(909);
+
+    // 1. Floating glowing paper sky lanterns (54 instances)
+    const lanternGeo = createSkyLanternGeometry();
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: 0xffebd0,
+      emissive: 0xffb366,
+      emissiveIntensity: 1.45,
+      roughness: 0.45,
+      metalness: 0.0,
+    });
+    const lanternCount = 54;
+    this.skyLanterns = new THREE.InstancedMesh(lanternGeo, lanternMat, lanternCount);
+    const lanternColors = [0xffd8a8, 0xffc09c, 0xffe4b8, 0xffbfd4];
+    for (let i = 0; i < lanternCount; i++) {
+      const u = rng() * 0.96;
+      const pt = this.curve.getPointAt(u);
+      const side = rng() > 0.5 ? 1 : -1;
+      const x = pt.x + side * (5 + rng() * 24);
+      const z = pt.z + (rng() - 0.5) * 18;
+      const baseY = 4.2 + rng() * 14;
+      const scale = 0.72 + rng() * 0.58;
+      this.skyLanternData.push({
+        x,
+        y: baseY,
+        z,
+        baseY,
+        speed: 0.25 + rng() * 0.35,
+        phase: rng() * Math.PI * 2,
+        scale,
+        rot: rng() * Math.PI * 2,
+      });
+      this.tmpDummy.position.set(x, baseY, z);
+      this.tmpDummy.scale.setScalar(scale);
+      this.tmpDummy.rotation.set(0, this.skyLanternData[i].rot, 0);
+      this.tmpDummy.updateMatrix();
+      this.skyLanterns.setMatrixAt(i, this.tmpDummy.matrix);
+      this.tmpColorA.setHex(lanternColors[i % lanternColors.length]);
+      this.skyLanterns.setColorAt(i, this.tmpColorA);
+    }
+    this.skyLanterns.instanceMatrix.needsUpdate = true;
+    if (this.skyLanterns.instanceColor) this.skyLanterns.instanceColor.needsUpdate = true;
+    this.scene.add(this.skyLanterns);
+
+    // 2. Shoreline reeds (180 instances)
+    const reedGeo = new THREE.CylinderGeometry(0.018, 0.048, 1.55, 5);
+    reedGeo.translate(0, 0.775, 0);
+    const reedMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.8,
+      metalness: 0.02,
+    });
+    const reedCount = 180;
+    const reedInst = new THREE.InstancedMesh(reedGeo, reedMat, reedCount);
+    const reedPalette = [0x4c7852, 0x5c8c62, 0x3f6949, 0x6c9662];
+    for (let i = 0; i < reedCount; i++) {
+      const u = rng() * 0.96;
+      const pt = this.curve.getPointAt(u);
+      const side = i % 2 === 0 ? -1 : 1;
+      const dist = 3.5 + rng() * 3.8;
+      this.tmpDummy.position.set(pt.x + side * dist, -0.08, pt.z + (rng() - 0.5) * 4);
+      const hScale = 0.65 + rng() * 0.85;
+      this.tmpDummy.scale.set(1, hScale, 1);
+      this.tmpDummy.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI, (rng() - 0.5) * 0.22);
+      this.tmpDummy.updateMatrix();
+      reedInst.setMatrixAt(i, this.tmpDummy.matrix);
+      this.tmpColorA.setHex(reedPalette[i % reedPalette.length]);
+      reedInst.setColorAt(i, this.tmpColorA);
+    }
+    reedInst.instanceMatrix.needsUpdate = true;
+    if (reedInst.instanceColor) reedInst.instanceColor.needsUpdate = true;
+    this.scene.add(reedInst);
+
+    // 3. Floating sakura blossom petals on the water surface (220 instances)
+    const petalGeo = createFloatingPetalGeometry();
+    const petalMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xd47ca0,
+      emissiveIntensity: 0.14,
+      roughness: 0.52,
+      side: THREE.DoubleSide,
+    });
+    const wPetalCount = 220;
+    this.waterPetals = new THREE.InstancedMesh(petalGeo, petalMat, wPetalCount);
+    const wPetalTints = [0xffcbe0, 0xf7a4c6, 0xffe6f0, 0xe8b8e0];
+    for (let i = 0; i < wPetalCount; i++) {
+      const u = rng() * 0.96;
+      const pt = this.curve.getPointAt(u);
+      const side = rng() > 0.5 ? 1 : -1;
+      const x = pt.x + side * (2.1 + rng() * 9.5);
+      const z = pt.z + (rng() - 0.5) * 6;
+      const scale = 0.72 + rng() * 0.85;
+      const rot = rng() * Math.PI * 2;
+      this.waterPetalData.push({ x, z, phase: rng() * Math.PI * 2, scale, rot });
+      this.tmpDummy.position.set(x, 0.01, z);
+      this.tmpDummy.scale.setScalar(scale);
+      this.tmpDummy.rotation.set(0, rot, 0);
+      this.tmpDummy.updateMatrix();
+      this.waterPetals.setMatrixAt(i, this.tmpDummy.matrix);
+      this.tmpColorA.setHex(wPetalTints[i % wPetalTints.length]);
+      this.waterPetals.setColorAt(i, this.tmpColorA);
+    }
+    this.waterPetals.instanceMatrix.needsUpdate = true;
+    if (this.waterPetals.instanceColor) this.waterPetals.instanceColor.needsUpdate = true;
+    this.scene.add(this.waterPetals);
+  }
+
   private buildLandmarks(): void {
     // 4 Iconic Vermilion Torii Portals framing the main trail
     for (const p of PORTALS) {
@@ -636,6 +806,12 @@ export class GardenEngine {
     const pavilion = buildMoonPavilion(this.textures);
     pavilion.position.set(p2.x + 11.2, 0.0, p2.z - 2);
     this.scene.add(pavilion);
+
+    const pavBeamMat = createLightShaftMaterial('#ffe8d6', 0.09);
+    const pavBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 5.2, 22, 16, 1, true), pavBeamMat);
+    pavBeam.position.set(p2.x + 11.2, 12.5, p2.z - 2);
+    this.scene.add(pavBeam);
+    this.lightShaftMats.push(pavBeamMat);
 
     const quatrefoilWall = buildMoonGateWall(this.textures, 'quatrefoil', 0.94);
     quatrefoilWall.position.set(p2.x - 10.6, 0, p2.z - 3.5);
@@ -705,6 +881,12 @@ export class GardenEngine {
     const giantLotus = buildLotus(this.textures, 3.6, 0xf7a8ce);
     giantLotus.position.set(endPt.x, 0.6, endPt.z - 5);
     this.scene.add(giantLotus);
+
+    const sanctumBeamMat = createLightShaftMaterial('#f7dcf7', 0.14);
+    const sanctumBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 7.6, 30, 18, 1, true), sanctumBeamMat);
+    sanctumBeam.position.set(endPt.x, 15.0, endPt.z - 5);
+    this.scene.add(sanctumBeam);
+    this.lightShaftMats.push(sanctumBeamMat);
 
     const sanctumGateL = buildMoonGateWall(this.textures, 'circle', 0.82);
     sanctumGateL.position.set(endPt.x - 11.5, 0, endPt.z - 4);
@@ -848,6 +1030,104 @@ export class GardenEngine {
     return { sparkles: new THREE.Points(geo, mat), sparklePos: pos };
   }
 
+  private buildBurstSystem(): void {
+    const count = 72;
+    this.burstPos = new Float32Array(count * 3);
+    this.burstVel = new Float32Array(count * 3);
+    this.burstLife = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      this.burstPos[i * 3 + 1] = -999;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.burstPos, 3));
+    const mat = new THREE.PointsMaterial({
+      map: this.textures.starSprite,
+      color: 0xfff0c4,
+      size: 0.78,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.burstPoints = new THREE.Points(geo, mat);
+    this.scene.add(this.burstPoints);
+  }
+
+  private emitBurst(origin: THREE.Vector3, count: number, colorHex: number): void {
+    const mat = this.burstPoints.material as THREE.PointsMaterial;
+    mat.color.setHex(colorHex);
+    const total = this.burstLife.length;
+    for (let i = 0; i < count; i++) {
+      const idx = this.burstCursor % total;
+      this.burstCursor++;
+      const i3 = idx * 3;
+      this.burstPos[i3] = origin.x;
+      this.burstPos[i3 + 1] = origin.y;
+      this.burstPos[i3 + 2] = origin.z;
+      const theta = Math.random() * Math.PI * 2;
+      const up = 0.4 + Math.random() * 1.4;
+      const spd = 1.6 + Math.random() * 2.8;
+      this.burstVel[i3] = Math.cos(theta) * spd;
+      this.burstVel[i3 + 1] = up * spd * 0.7;
+      this.burstVel[i3 + 2] = Math.sin(theta) * spd;
+      this.burstLife[idx] = 0.55 + Math.random() * 0.35;
+    }
+    (this.burstPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private buildLandmarkParticles(): void {
+    const rng = seeded(1234);
+    // Chapter III waterfall mist puffs
+    const p3 = this.curve.getPointAt(0.5);
+    this.waterfallMistOrigin.set(p3.x - 9.0, 0.3, p3.z - 2.5);
+    const mistCount = 65;
+    this.waterfallMistPos = new Float32Array(mistCount * 3);
+    for (let i = 0; i < mistCount; i++) {
+      this.waterfallMistPos[i * 3] = this.waterfallMistOrigin.x + (rng() - 0.5) * 6.5;
+      this.waterfallMistPos[i * 3 + 1] = rng() * 3.8;
+      this.waterfallMistPos[i * 3 + 2] = this.waterfallMistOrigin.z + (rng() - 0.5) * 4.5;
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute('position', new THREE.BufferAttribute(this.waterfallMistPos, 3));
+    const mistMat = new THREE.PointsMaterial({
+      map: this.textures.glowSprite,
+      color: 0xdff8ff,
+      size: 2.1,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.waterfallMist = new THREE.Points(mistGeo, mistMat);
+    this.scene.add(this.waterfallMist);
+
+    // Chapter V celestial rising motes around giant lotus
+    const endPt = this.curve.getPointAt(0.99);
+    this.sanctumMoteOrigin.set(endPt.x, 0.6, endPt.z - 5);
+    const moteCount = 85;
+    this.sanctumMotePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 1.5 + rng() * 10.5;
+      this.sanctumMotePos[i * 3] = this.sanctumMoteOrigin.x + Math.cos(a) * r;
+      this.sanctumMotePos[i * 3 + 1] = rng() * 16;
+      this.sanctumMotePos[i * 3 + 2] = this.sanctumMoteOrigin.z + Math.sin(a) * r;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(this.sanctumMotePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      map: this.textures.starSprite,
+      color: 0xf7e2ff,
+      size: 0.72,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sanctumMotes = new THREE.Points(moteGeo, moteMat);
+    this.scene.add(this.sanctumMotes);
+  }
+
   public updateAvatar(config: AvatarConfig): void {
     this.avatarConfig = { ...config };
     this.avatarGroup.remove(this.avatarRig.root);
@@ -857,6 +1137,8 @@ export class GardenEngine {
     mat.color.setHex(this.avatarRig.trailColor);
     mat.map = this.avatarConfig.trail === 'petals' ? this.textures.petalSprite : this.textures.starSprite;
     mat.needsUpdate = true;
+    const pal = getPaletteById(this.avatarConfig.palette);
+    this.companionLight.color.set(pal.glow);
   }
 
   public jumpToT(nextT: number): void {
@@ -925,6 +1207,7 @@ export class GardenEngine {
     this.dashTimer = 0.34;
     this.dashCooldown = 1.65;
     this.invulnTimer = Math.max(this.invulnTimer, 0.38);
+    this.emitBurst(this.avatarGroup.position, 18, this.avatarRig.trailColor);
     this.cb.onDash();
   }
 
@@ -1000,7 +1283,7 @@ export class GardenEngine {
       this.composer.setSize(width, height);
     }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(width, height);
+      this.bloomPass.resolution.set(Math.max(1, width >> 2), Math.max(1, height >> 2));
     }
   }
 
@@ -1091,13 +1374,42 @@ export class GardenEngine {
     this.waterMat.uniforms.uShallow.value.lerp(this.tmpColorA.set(pal.waterShallow), k);
     this.waterMat.uniforms.uGlow.value.lerp(this.tmpColorA.set(pal.waterGlow), k);
     this.waterMat.uniforms.uSkyHorizon.value.lerp(this.tmpColorA.set(pal.skyHorizon), k);
+    this.waterMat.uniforms.uSkyTop.value.lerp(this.tmpColorA.set(pal.skyTop), k);
     this.waterMat.uniforms.uAurora.value.lerp(this.tmpColorA.set(pal.auroraA), k);
+    this.waterMat.uniforms.uMoonColor.value.lerp(this.tmpColorA.set(pal.moonColor), k);
 
     this.hemiLight.color.lerp(this.tmpColorA.set(pal.hemiSky), k);
     this.hemiLight.groundColor.lerp(this.tmpColorA.set(pal.hemiGround), k);
     this.keyLight.color.lerp(this.tmpColorA.set(pal.keyColor), k);
     this.keyLight.intensity += (pal.keyIntensity - this.keyLight.intensity) * k;
     (this.moonMesh.material as THREE.MeshBasicMaterial).color.lerp(this.tmpColorA.set(pal.moonColor), k);
+
+    // Subtle per-realm color grading shift
+    if (this.finishPass) {
+      const shadowGrades = [
+        [0.95, 0.92, 1.03], // Lily Trail: cool twilight lilac
+        [0.96, 0.90, 1.04], // Swan Lake: rose-violet velvet
+        [0.88, 0.97, 1.05], // Wisteria: bioluminescent teal shadow
+        [0.96, 0.92, 0.95], // Koi Bridge: lantern wood warmth
+        [0.94, 0.89, 1.06], // Sanctum: celestial indigo
+      ];
+      const hiGrades = [
+        [1.04, 0.99, 0.96],
+        [1.06, 0.98, 1.01],
+        [0.96, 1.04, 1.04],
+        [1.07, 0.98, 0.92],
+        [1.04, 0.97, 1.05],
+      ];
+      const sg = shadowGrades[rIdx] || shadowGrades[0];
+      const hg = hiGrades[rIdx] || hiGrades[0];
+      this.finishPass.uniforms.uShadowTint.value.lerp(this.tmpColorB.setRGB(sg[0], sg[1], sg[2]), k);
+      this.finishPass.uniforms.uHighlightTint.value.lerp(this.tmpColorB.setRGB(hg[0], hg[1], hg[2]), k);
+    }
+
+    // Reposition ambient landmark accent light smoothly between Wisteria Waterfall & Lotus Sanctum
+    const sanctumPt = rIdx >= 3 ? this.sanctumMoteOrigin : this.waterfallMistOrigin;
+    this.sanctumLight.position.lerp(this.tmpVecC.set(sanctumPt.x, 4.5, sanctumPt.z), k * 0.6);
+    this.sanctumLight.color.lerp(this.tmpColorA.set(rIdx >= 3 ? '#e4b8ff' : '#9eeeff'), k);
 
     if (rIdx !== this.lastRealm) {
       this.lastRealm = rIdx;
@@ -1165,6 +1477,7 @@ export class GardenEngine {
           this.combo = Math.min(5, this.combo + 1);
           this.maxCombo = Math.max(this.maxCombo, this.combo);
           this.comboTimer = 3.2;
+          this.emitBurst(c.worldPos, c.isCrystal ? 22 : 12, c.isCrystal ? 0x8ef4ff : 0xffd68e);
           this.cb.onCollect(c.isCrystal, this.combo);
         }
       }
@@ -1315,6 +1628,21 @@ export class GardenEngine {
     this.avatarRig.wingL.rotation.z = -flap;
     this.avatarRig.wingR.rotation.z = flap;
 
+    // Follow avatar with soft emissive companion PointLight & water reflection pool
+    this.companionLight.position.set(
+      this.avatarGroup.position.x,
+      this.avatarGroup.position.y + 1.1,
+      this.avatarGroup.position.z,
+    );
+    this.waterMat.uniforms.uLanternGlow.value.copy(this.avatarGroup.position);
+
+    // Follow active player area with directional shadow frustum for crisp nearby shadows
+    if (!this.isSoftwareGl) {
+      this.keyLight.target.position.set(pt.x, 0, pt.z - 8);
+      this.keyLight.position.set(pt.x + 18, 30, pt.z + 14);
+      this.keyLight.target.updateMatrixWorld();
+    }
+
     // Emit sparkle trail behind avatar
     if (this.trailSparkleCursor >= 0) {
       const i3 = (this.trailSparkleCursor % 64) * 3;
@@ -1335,6 +1663,7 @@ export class GardenEngine {
     this.waterMat.uniforms.uTime.value = this.elapsed;
     this.waterfallMat.uniforms.uTime.value = this.elapsed;
     for (const v of this.portalVeils) v.uniforms.uTime.value = this.elapsed;
+    for (const s of this.lightShaftMats) s.uniforms.uTime.value = this.elapsed;
     if (this.finishPass) this.finishPass.uniforms.uTime.value = this.elapsed;
 
     // Swans
@@ -1362,11 +1691,46 @@ export class GardenEngine {
       c.group.rotation.y += dt * 0.45;
     }
 
+    // Gently rising floating sky lanterns (InstancedMesh)
+    for (let i = 0; i < this.skyLanternData.length; i++) {
+      const d = this.skyLanternData[i];
+      d.y += dt * d.speed;
+      if (d.y > 24) d.y = 3.2;
+      const swayX = Math.sin(this.elapsed * 0.55 + d.phase) * 0.65;
+      const swayZ = Math.cos(this.elapsed * 0.42 + d.phase) * 0.45;
+      this.tmpDummy.position.set(d.x + swayX, d.y, d.z + swayZ);
+      this.tmpDummy.rotation.set(
+        Math.sin(this.elapsed * 0.7 + d.phase) * 0.06,
+        d.rot + this.elapsed * 0.14,
+        Math.cos(this.elapsed * 0.6 + d.phase) * 0.05,
+      );
+      this.tmpDummy.scale.setScalar(d.scale);
+      this.tmpDummy.updateMatrix();
+      this.skyLanterns.setMatrixAt(i, this.tmpDummy.matrix);
+    }
+    this.skyLanterns.instanceMatrix.needsUpdate = true;
+
+    // Gentle bobbing blossom petals resting on the water
+    for (let i = 0; i < this.waterPetalData.length; i++) {
+      const wp = this.waterPetalData[i];
+      const bob = Math.sin(this.elapsed * 1.2 + wp.phase) * 0.018;
+      this.tmpDummy.position.set(
+        wp.x + Math.sin(this.elapsed * 0.28 + wp.phase) * 0.22,
+        0.01 + bob,
+        wp.z + Math.cos(this.elapsed * 0.24 + wp.phase) * 0.18,
+      );
+      this.tmpDummy.rotation.set(0, wp.rot + this.elapsed * 0.08, 0);
+      this.tmpDummy.scale.setScalar(wp.scale);
+      this.tmpDummy.updateMatrix();
+      this.waterPetals.setMatrixAt(i, this.tmpDummy.matrix);
+    }
+    this.waterPetals.instanceMatrix.needsUpdate = true;
+
     // Falling petals
     const pArr = this.petalPositions;
     for (let i = 0; i < pArr.length; i += 3) {
-      pArr[i] += Math.sin(this.elapsed * 0.8 + i) * dt * 0.45;
-      pArr[i + 1] -= dt * 0.55;
+      pArr[i] += Math.sin(this.elapsed * 0.8 + i) * dt * 0.48;
+      pArr[i + 1] -= dt * 0.56;
       if (pArr[i + 1] < 0.2) pArr[i + 1] = 14;
     }
     (this.petals.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
@@ -1374,9 +1738,50 @@ export class GardenEngine {
     // Gentle firefly drift
     const fArr = this.fireflyPositions;
     for (let i = 0; i < fArr.length; i += 3) {
-      fArr[i + 1] += Math.sin(this.elapsed * 1.2 + i) * dt * 0.22;
+      fArr[i] += Math.sin(this.elapsed * 0.65 + i * 0.7) * dt * 0.16;
+      fArr[i + 1] += Math.sin(this.elapsed * 1.25 + i) * dt * 0.22;
     }
     (this.fireflies.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    // Pooled pickup / dash burst particles
+    let burstDirty = false;
+    for (let i = 0; i < this.burstLife.length; i++) {
+      if (this.burstLife[i] <= 0) continue;
+      this.burstLife[i] -= dt;
+      const i3 = i * 3;
+      if (this.burstLife[i] <= 0) {
+        this.burstPos[i3 + 1] = -999;
+      } else {
+        this.burstPos[i3] += this.burstVel[i3] * dt;
+        this.burstPos[i3 + 1] += this.burstVel[i3 + 1] * dt;
+        this.burstPos[i3 + 2] += this.burstVel[i3 + 2] * dt;
+        this.burstVel[i3 + 1] -= 3.2 * dt;
+      }
+      burstDirty = true;
+    }
+    if (burstDirty) {
+      (this.burstPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    }
+
+    // Waterfall mist rising puffs
+    const mArr = this.waterfallMistPos;
+    for (let i = 0; i < mArr.length; i += 3) {
+      mArr[i + 1] += dt * (0.65 + (i % 5) * 0.14);
+      mArr[i] += Math.sin(this.elapsed + i) * dt * 0.18;
+      if (mArr[i + 1] > 4.2) {
+        mArr[i + 1] = 0.2;
+      }
+    }
+    (this.waterfallMist.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    // Celestial lotus sanctum rising motes
+    const sArr = this.sanctumMotePos;
+    for (let i = 0; i < sArr.length; i += 3) {
+      sArr[i + 1] += dt * (0.45 + (i % 4) * 0.16);
+      sArr[i] += Math.cos(this.elapsed * 0.7 + i) * dt * 0.15;
+      if (sArr[i + 1] > 16.5) sArr[i + 1] = 0.6;
+    }
+    (this.sanctumMotes.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
   private loop = (): void => {
@@ -1444,6 +1849,17 @@ export class GardenEngine {
     canvas.removeEventListener('wheel', this.boundWheel);
     canvas.removeEventListener('pointerdown', this.boundPointerDown);
     canvas.removeEventListener('webglcontextlost', this.boundContextLost);
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).geometry) {
+        (obj as THREE.Mesh).geometry.dispose();
+      }
+      const mat = (obj as THREE.Mesh).material;
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => m.dispose());
+      } else if (mat) {
+        mat.dispose();
+      }
+    });
     this.envRT?.dispose();
     this.textures.dispose();
     this.composer?.dispose();
