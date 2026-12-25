@@ -5779,13 +5779,13 @@ BG=Object.getPrototypeOf(T.SphereGeometry),Attr=e.fireflies.geometry.attributes.
 SM=e.waterMaterial.constructor,Basic=e.moonMesh.material.constructor,M4=cam.projectionMatrix.constructor,IM=null,hooks=[],frame=0;
 S.traverse(function(o){if(o.isInstancedMesh&&!IM)IM=o.constructor});
 function safe(n,f){if(location.search.indexOf("off="+n)>-1)return;try{f()}catch(x){console.warn("visuals: "+n,x)}}
-var seed=7;if(!HQ&&!soft){e.basePixelRatio=Math.min(e.basePixelRatio,1);R.setPixelRatio(e.basePixelRatio);if(e.composer)e.composer.setPixelRatio(e.basePixelRatio);e.handleResize()}
+var seed=7;if(!HQ&&!soft){e.basePixelRatio=Math.min(e.basePixelRatio,1);R.setPixelRatio(e.basePixelRatio);if(R.shadowMap)R.shadowMap.type=1;if(e.bloomPass)e.bloomPass.enabled=false;if(e.composer)e.composer.setPixelRatio(e.basePixelRatio);e.handleResize()}
 function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
 function cv(w,h,f){var c=document.createElement("canvas");c.width=w;c.height=h;f(c.getContext("2d"),w,h);return new Tex(c)}
 function geo(p,uv){var g=new BG();g.setAttribute("position",new Attr(new Float32Array(p),3));if(uv)g.setAttribute("uv",new Attr(uv,2));g.computeVertexNormals();return g}
 
-/* PBR: sky environment + tileable normal and roughness maps */
-safe("pbr",function(){
+/* PBR: sky environment + tileable normal and roughness maps (HQ only for max FPS) */
+safe("pbr",function(){if(!HQ)return;
  var env=cv(256,128,function(x){var g=x.createLinearGradient(0,0,0,128);[[0,"#1b2458"],[.38,"#5b6fb0"],[.5,"#d9a9c4"],[.56,"#3a3350"],[1,"#0b1020"]].forEach(function(s){g.addColorStop(s[0],s[1])});x.fillStyle=g;x.fillRect(0,0,256,128);
   [[190,30,11,"#fff6e0"],[40,62,5,"#ffb866"],[120,64,4,"#ffc27a"],[230,60,4,"#ff9fc4"]].forEach(function(l){x.shadowColor=x.fillStyle=l[3];x.shadowBlur=12;x.beginPath();x.arc(l[0],l[1],l[2],0,7);x.fill()})});
  env.mapping=303;env.colorSpace="srgb";S.environment=env;S.environmentIntensity=.55;
@@ -5860,7 +5860,7 @@ safe("particles",function(){
    vertexShader:"uniform float uTime;uniform vec3 uO;varying float vA;void main(){vec3 p=position;float s=fract(sin(p.x*91.7+p.z*13.1)*437.5);p.y=mod(p.y+uTime*"+rise+"*(.5+s),"+box[1].toFixed(1)+");p.x+=sin(uTime*.7+s*40.)*.6+uO.x;p.z=uO.z-mod(uO.z-p.z,"+box[2].toFixed(1)+")+"+(box[2]*.15).toFixed(2)+";p.y+=uO.y;vec4 v=viewMatrix*vec4(p,1.);gl_PointSize="+size.toFixed(1)+"*(.5+s)*(30./max(1.,-v.z));vA=(.5+.5*sin(uTime*3.+s*60.))*smoothstep(1.,6.,-v.z);gl_Position=projectionMatrix*v;}",
    fragmentShader:"uniform vec3 uC;uniform float uA;varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float a=pow(max(0.,1.-d),2.);gl_FragColor=vec4(uC*2.4,a*vA*uA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}"});
   var pts=new Points(g,m);pts.frustumCulled=false;S.add(pts);return m.uniforms}
- var a=sys(420,[30,9,60],"#ffb861",4,".55"),b=sys(70,[1.6,1.8,2.4],"#bfe6ff",5,".9");
+ var a=sys(HQ?420:180,[30,9,60],"#ffb861",4,".55"),b=sys(HQ?70:45,[1.6,1.8,2.4],"#bfe6ff",5,".9");
  hooks.push(function(){var t=e.reducedMotion?0:e.elapsed,g=e.playerSpirit.group;a.uTime.value=b.uTime.value=t;a.uO.value.set(0,.1,cam.position.z);b.uO.value.copy(g.position);b.uA.value=g.visible?1:0})});
 
 /* Bloom and per-realm colour grading */
